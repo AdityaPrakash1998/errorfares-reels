@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Error Fares India (@errorfaresindia) — Automated 15s High-Urgency Portrait Reel Creator & Meta Publisher
-Fetches live deals from https://errorfares.pages.dev/api/v1/deals.bin (14-byte wire format),
+Fetches live deals from https://errorfares.in/api/v1/deals.bin (14-byte wire format),
 renders an animated 1080x1920 Obsidian + Signal Crimson + Electric Amber boarding-pass Reel with
 an intro riser & beat drop (or random track from assets/music/), generates urgency-driven
 Facebook & Instagram captions with targeted hashtags, and publishes via the Official Meta Graph API.
@@ -24,7 +24,7 @@ from pathlib import Path
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
-SITE_URL = "https://errorfares.pages.dev"
+SITE_URL = "https://errorfares.in"
 BRAND_NAME = "ERROR FARES INDIA"
 IG_HANDLE = "@errorfaresindia"
 GRAPH_API = "https://graph.facebook.com/v21.0"
