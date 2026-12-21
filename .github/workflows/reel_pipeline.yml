@@ -2,15 +2,16 @@ name: Error Fares India — Automated Reels Publisher
 
 on:
   schedule:
-    # Twice daily: 11:00 IST (05:30 UTC) and 19:30 IST (14:00 UTC)
-    - cron: "30 5 * * *"
-    - cron: "0 14 * * *"
+    # 3x daily synced ~20 mins after VM HOT scans: 08:00, 14:00, 20:00 IST
+    - cron: "30 2 * * *"
+    - cron: "30 8 * * *"
+    - cron: "30 14 * * *"
   workflow_dispatch:
     inputs:
       min_discount:
-        description: "Minimum discount % to post (default 22)"
+        description: "Minimum discount % to post (default 15)"
         required: false
-        default: "22"
+        default: "15"
       dry_run:
         description: "Render preview artifact only (do not post to FB/IG)"
         type: boolean
@@ -41,7 +42,7 @@ jobs:
 
       - name: Fetch live deal & render 15s Reel
         env:
-          MIN_DISCOUNT_PCT: ${{ github.event.inputs.min_discount || '22' }}
+          MIN_DISCOUNT_PCT: ${{ github.event.inputs.min_discount || '15' }}
         run: python3 generate_reel.py --dry-run
 
       - name: Check if a new reel was rendered
