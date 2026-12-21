@@ -489,7 +489,7 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
             uw, uh = 620, 72
             ux0, uy0 = (w - uw) // 2, cta_y + 68
             draw.rounded_rectangle([ux0, uy0, ux0 + uw, uy0 + uh], radius=36, fill=paper)
-            draw_centered(draw, uy0 + 14, "errorfares.pages.dev", f_cta_url, ink)
+            draw_centered(draw, uy0 + 14, "errorfares.in", f_cta_url, ink)
 
         # Share with travel partner (7.2s-11.2s) -> Next Reel Anticipation Teaser (11.2s-15.0s)
         nudge_p = ease_out_back((t - 7.2) / 0.55)
