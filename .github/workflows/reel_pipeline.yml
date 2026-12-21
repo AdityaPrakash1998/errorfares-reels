@@ -2,10 +2,10 @@ name: Error Fares India — Automated Reels Publisher
 
 on:
   schedule:
-    # 3x daily synced ~20 mins after VM HOT scans: 08:00, 14:00, 20:00 IST
-    - cron: "30 2 * * *"
-    - cron: "30 8 * * *"
-    - cron: "30 14 * * *"
+    # 3x daily synced after 40-55m VM HOT scans: 08:15, 14:15, 20:15 IST
+    - cron: "45 2 * * *"
+    - cron: "45 8 * * *"
+    - cron: "45 14 * * *"
   workflow_dispatch:
     inputs:
       min_discount:
