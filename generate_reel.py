@@ -289,7 +289,7 @@ def generate_audio(wav_path: Path, dur: float = 15.0):
         wf.writeframes(bytes(frames))
 
 
-def render_reel(deal: dict, mp4_path: Path):
+def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
     w, h, fps, dur = 1080, 1920, 30, 15.0
     total_frames = int(fps * dur)
 
@@ -349,7 +349,8 @@ def render_reel(deal: dict, mp4_path: Path):
         return tw, th
 
     tmp = ImageDraw.Draw(bg_base)
-    pill_text = f"●  LIVE DROP  ·  {deal['discount_pct']}% OFF"
+    tier_lbl = "ERROR FARE" if deal["discount_pct"] >= 35 else ("MAJOR DROP" if deal["discount_pct"] >= 25 else "LIVE DROP")
+    pill_text = f"●  {tier_lbl}  ·  {deal['discount_pct']}% OFF"
     pill_tw, _ = measure(tmp, pill_text, f_badge)
     save_text = f"YOU SAVE ₹{deal['savings_pp']:,} / PERSON"
     save_tw, _ = measure(tmp, save_text, f_save)
@@ -490,16 +491,22 @@ def render_reel(deal: dict, mp4_path: Path):
             draw.rounded_rectangle([ux0, uy0, ux0 + uw, uy0 + uh], radius=36, fill=paper)
             draw_centered(draw, uy0 + 14, "errorfares.pages.dev", f_cta_url, ink)
 
-        # Share with travel partner + Follow/Save/Like urgency nudge (t = 7.2s+)
+        # Share with travel partner (7.2s-11.2s) -> Next Reel Anticipation Teaser (11.2s-15.0s)
         nudge_p = ease_out_back((t - 7.2) / 0.55)
         if nudge_p > 0:
             ny = int(1602 + (1 - min(1.0, nudge_p)) * 45)
             nx0, nx1 = 84, w - 84
-            # Slight urgency pulse on the border
             n_outline = amber if int(t * 2.0) % 2 == 0 else crimson
             draw.rounded_rectangle([nx0, ny, nx1, ny + 122], radius=28, fill=(24, 33, 52), outline=n_outline, width=3)
-            draw_centered(draw, ny + 20, "SEND TO YOUR TRAVEL PARTNER NOW", f_nudge_top, paper)
-            draw_centered(draw, ny + 68, f"FOLLOW {IG_HANDLE}  ·  LIKE & SAVE BEFORE IT'S GONE", f_nudge_sub, amber)
+            if next_deal and t >= 11.2:
+                teaser_route = f"NEXT REEL: {next_deal['origin_city']} → {next_deal['dest_city']} ({next_deal['discount_pct']}% OFF)"
+                if len(teaser_route) > 42:
+                    teaser_route = f"NEXT REEL: {next_deal['origin']} → {next_deal['dest_city']} ({next_deal['discount_pct']}% OFF)"
+                draw_centered(draw, ny + 20, teaser_route, f_nudge_top, amber)
+                draw_centered(draw, ny + 68, f"FOLLOW {IG_HANDLE} SO YOU CATCH IT FIRST", f_nudge_sub, paper)
+            else:
+                draw_centered(draw, ny + 20, "SEND TO YOUR TRAVEL PARTNER NOW", f_nudge_top, paper)
+                draw_centered(draw, ny + 68, f"FOLLOW {IG_HANDLE}  ·  LIKE & SAVE BEFORE IT'S GONE", f_nudge_sub, amber)
 
         # Top urgency countdown bar (Crimson -> Amber glow)
         bar_w = int(w * (t / dur))
@@ -517,7 +524,7 @@ def render_reel(deal: dict, mp4_path: Path):
         wav_path.unlink(missing_ok=True)
 
 
-def build_captions(deal: dict):
+def build_captions(deal: dict, next_deal: dict = None):
     orig_tag = deal["origin_city"].replace(" ", "")
     dest_extra = DEST_HASHTAGS.get(deal["dest"], f"#{deal['dest_city'].split(',')[0].replace(' ', '')}Travel")
     tags = (
@@ -531,16 +538,22 @@ def build_captions(deal: dict):
         f"🛫 Airline: {deal['airline']}\n"
         f"🧳 Baggage: {deal['baggage']}\n"
     )
+    teaser_line = (
+        f"👀 Next drop coming up: {next_deal['origin_city']} → {next_deal['dest_city']} ({next_deal['discount_pct']}% off) — follow so you don't miss it!\n"
+        if next_deal else ""
+    )
     fb_caption = (
         f"{core}\n"
         f"⚡ Airlines pull these drops within hours — grab it before the price jumps back up!\n"
         f"🔗 Live tracker (all 7 Indian hubs): {SITE_URL}\n"
         f"🔎 Direct Google Flights search: {deal['gflights_url']}\n\n"
+        f"{teaser_line}"
         f"👉 Send this to your travel partner right now, hit Like & Follow Error Fares India for daily fare alerts!\n\n{tags}"
     )
     ig_caption = (
         f"{core}\n"
         f"⚡ Airlines pull these drops within hours — tap the link in bio ({SITE_URL}) to check live availability across all 7 Indian hubs!\n\n"
+        f"{teaser_line}"
         f"✈️ Send this Reel to your travel partner right now!\n"
         f"💾 Save this & Follow {IG_HANDLE} so you never miss the next price glitch.\n\n{tags}"
     )
@@ -643,7 +656,7 @@ def publish_instagram_reel(public_video_url: str, caption: str, ig_user_id: str,
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--min-discount", type=int, default=int(os.getenv("MIN_DISCOUNT_PCT", "22")))
+    ap.add_argument("--min-discount", type=int, default=int(os.getenv("MIN_DISCOUNT_PCT", "15")))
     ap.add_argument("--dry-run", action="store_true", help="Render video & captions without posting to Meta")
     ap.add_argument("--public-video-url", default=os.getenv("PUBLIC_VIDEO_URL", ""), help="Public HTTPS URL of MP4 for IG")
     ap.add_argument("--publish-only", action="store_true", help="Publish already-rendered out_reel/latest.mp4")
@@ -660,10 +673,14 @@ def main():
             sys.exit(0)
 
         deal = candidates[0]
+        alt = [c for c in candidates[1:] if c["dest"] != deal["dest"]]
+        next_deal = alt[0] if alt else (candidates[1] if len(candidates) > 1 else None)
         print(f"Selected top deal: {deal['route']} ₹{deal['price_pp']:,}/pp ({deal['discount_pct']}% off)")
+        if next_deal:
+            print(f"Teasing next deal: {next_deal['route']} ({next_deal['discount_pct']}% off)")
         mp4_path = OUT_DIR / "latest.mp4"
-        render_reel(deal, mp4_path)
-        fb_cap, ig_cap = build_captions(deal)
+        render_reel(deal, mp4_path, next_deal=next_deal)
+        fb_cap, ig_cap = build_captions(deal, next_deal=next_deal)
         (OUT_DIR / "caption_fb.txt").write_text(fb_cap, encoding="utf-8")
         (OUT_DIR / "caption_ig.txt").write_text(ig_cap, encoding="utf-8")
         (OUT_DIR / "deal_meta.json").write_text(json.dumps(deal, indent=2), encoding="utf-8")
