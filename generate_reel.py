@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Error Fares India (@errorfaresindia) — Automated 15s Portrait Reel Creator & Meta Publisher
+Error Fares India (@errorfaresindia) — Automated 15s High-Urgency Portrait Reel Creator & Meta Publisher
 Fetches live deals from https://errorfares.pages.dev/api/v1/deals.bin (14-byte wire format),
-renders an animated 1080x1920 editorial boarding-pass Reel with FFmpeg, generates dedicated
-Facebook & Instagram captions, and publishes via the Official Meta Graph API.
+renders an animated 1080x1920 Obsidian + Signal Crimson + Electric Amber boarding-pass Reel with
+an intro riser & beat drop (or random track from assets/music/), generates urgency-driven
+Facebook & Instagram captions with targeted hashtags, and publishes via the Official Meta Graph API.
 """
 
 import argparse
@@ -11,6 +12,7 @@ import datetime
 import json
 import math
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -28,6 +30,7 @@ IG_HANDLE = "@errorfaresindia"
 GRAPH_API = "https://graph.facebook.com/v21.0"
 POSTED_DB = Path("posted_deals.json")
 OUT_DIR = Path("out_reel")
+MUSIC_DIR = Path("assets/music")
 
 CITY_NAMES = {
     "BLR": "Bengaluru", "MAA": "Chennai", "HYD": "Hyderabad",
@@ -36,6 +39,21 @@ CITY_NAMES = {
     "NRT": "Tokyo (Narita)", "HND": "Tokyo (Haneda)", "KIX": "Osaka, Japan",
     "DPS": "Bali", "KUL": "Kuala Lumpur", "CMB": "Colombo",
     "SIN": "Singapore", "HAN": "Hanoi", "SGN": "Ho Chi Minh City",
+}
+
+DEST_HASHTAGS = {
+    "NRT": "#JapanOnABudget #TokyoTrip",
+    "HND": "#JapanOnABudget #TokyoTrip",
+    "KIX": "#JapanOnABudget #OsakaJapan",
+    "DPS": "#BaliDeals #BaliTrip",
+    "BKK": "#ThailandDeals #BangkokTrip",
+    "DMK": "#ThailandDeals #BangkokTrip",
+    "HKT": "#PhuketTrip #ThailandDeals",
+    "SIN": "#SingaporeTrip #SingaporeDeals",
+    "KUL": "#MalaysiaTrip #KualaLumpur",
+    "HAN": "#VietnamTrip #HanoiTravel",
+    "SGN": "#VietnamTrip #HoChiMinh",
+    "CMB": "#SriLankaTravel #Colombo",
 }
 
 EPOCH_2025 = datetime.date(2025, 1, 1)
@@ -122,7 +140,7 @@ def fetch_live_deals():
         price_pp = price_2pax // 2
         regular_pp = max(price_pp + 1000, med_2pax // 2)
         savings_pp = max(0, regular_pp - price_pp)
-        trip_type = "ONE-WAY DEAL" if is_ow else ("OPEN-JAW DEAL" if is_oj else "ROUND-TRIP DEAL")
+        trip_type = "ONE-WAY DROP" if is_ow else ("OPEN-JAW DROP" if is_oj else "ROUND-TRIP DROP")
         if disc_int >= 40:
             trip_type = "ONE-WAY ERROR FARE" if is_ow else "ERROR FARE ALERT"
 
@@ -176,26 +194,96 @@ def ease_out_back(x):
     return 1 + c3 * ((x - 1) ** 3) + c1 * ((x - 1) ** 2)
 
 
+def pick_custom_music():
+    if not MUSIC_DIR.exists():
+        return None
+    tracks = [p for p in MUSIC_DIR.iterdir() if p.suffix.lower() in (".mp3", ".wav", ".m4a")]
+    return random.choice(tracks) if tracks else None
+
+
 def generate_audio(wav_path: Path, dur: float = 15.0):
+    """
+    Synthesizes a 15s high-urgency track:
+    - 0.00s -> 2.15s: Rising tension synth sweep + accelerating countdown ticks
+    - 2.20s (exact price reveal): Heavy 808 sub-bass drop + impact snap
+    - 2.20s -> 15.0s: Energetic 124 BPM bass groove + synth plucks + off-beat hats
+    """
     sr = 44100
     n_samples = int(sr * dur)
-    freqs = [261.63, 329.63, 392.00, 493.88]
+    drop_t = 2.20
+    beat_len = 60.0 / 124.0  # 124 BPM
+    # Uplifting urgent minor->major arpeggio notes (Hz)
+    arp_notes = [293.66, 349.23, 440.00, 523.25, 587.33, 523.25, 440.00, 392.00]
+    rng = random.Random(42)
+
     with wave.open(str(wav_path), "w") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
         wf.setframerate(sr)
         frames = bytearray()
+        riser_phase = 0.0
         for i in range(n_samples):
             t = i / sr
-            env = min(1.0, t / 0.6) * min(1.0, (dur - t) / 0.8)
-            pulse = 0.75 + 0.25 * math.sin(2 * math.pi * 1.0 * t)
-            pad = sum(math.sin(2 * math.pi * f * t) for f in freqs) / len(freqs) * 0.14 * env * pulse
-            ping = 0.0
-            for pt, pf in [(0.15, 880.0), (0.30, 1174.66), (3.4, 1046.50)]:
-                dt = t - pt
-                if 0.0 <= dt < 0.45:
-                    ping += math.sin(2 * math.pi * pf * dt) * math.exp(-dt * 9.0) * 0.22
-            val = max(-0.95, min(0.95, pad + ping))
+            fade_out = min(1.0, (dur - t) / 0.8)
+            val = 0.0
+
+            if t < drop_t:
+                # 0.0 -> 2.2s: Exponential tension riser + accelerating tick pulse
+                p = t / drop_t
+                freq = 165.0 * (4.2 ** p)
+                riser_phase += 2.0 * math.pi * freq / sr
+                riser = (math.sin(riser_phase) + 0.35 * math.sin(2.0 * riser_phase)) * 0.22 * (0.25 + 0.75 * p)
+                # Accelerating urgency ticks (4Hz -> 14Hz)
+                tick_rate = 4.0 + 10.0 * (p ** 2)
+                tick_pos = (t * tick_rate) % 1.0
+                tick = math.sin(2.0 * math.pi * 1400.0 * tick_pos) * math.exp(-tick_pos * 28.0) * 0.20 * (0.4 + 0.6 * p)
+                # Cut brief 60ms silence right before the drop for maximum punch
+                if t > drop_t - 0.06:
+                    riser *= 0.1
+                    tick *= 0.1
+                val = riser + tick
+            else:
+                dt_drop = t - drop_t
+                # Massive 808 sub-bass drop right at t=2.20s
+                if dt_drop < 0.75:
+                    f_sub = 42.0 + 115.0 * math.exp(-dt_drop * 14.0)
+                    sub_drop = math.sin(2.0 * math.pi * f_sub * dt_drop) * math.exp(-dt_drop * 3.8) * 0.52
+                    snap = (rng.random() * 2.0 - 1.0) * math.exp(-dt_drop * 45.0) * 0.35
+                    val += sub_drop + snap
+
+                # Driving 124 BPM kick + bass groove
+                b_pos = dt_drop % beat_len
+                kick_f = 46.0 + 95.0 * math.exp(-b_pos * 24.0)
+                kick = math.sin(2.0 * math.pi * kick_f * b_pos) * math.exp(-b_pos * 9.5) * 0.34
+
+                # Off-beat crisp hi-hat tick
+                hat_pos = (dt_drop + beat_len * 0.5) % beat_len
+                hat = (rng.random() * 2.0 - 1.0) * math.exp(-hat_pos * 55.0) * 0.08 if hat_pos < 0.07 else 0.0
+
+                # Energetic 8th-note synth pluck arpeggio
+                step_len = beat_len * 0.5
+                step_idx = int(dt_drop / step_len)
+                step_pos = dt_drop % step_len
+                note_f = arp_notes[step_idx % len(arp_notes)]
+                pluck = (
+                    math.sin(2.0 * math.pi * note_f * step_pos)
+                    + 0.3 * math.sin(2.0 * math.pi * (note_f * 2.0) * step_pos)
+                ) * math.exp(-step_pos * 10.0) * 0.14
+
+                # Warm low-end bassline alternating D2 (73.4Hz) and A1 (55.0Hz)
+                bar_idx = int(dt_drop / (beat_len * 4.0))
+                bass_f = 73.42 if bar_idx % 2 == 0 else 55.00
+                bass = math.sin(2.0 * math.pi * bass_f * t) * 0.15
+
+                # CTA chime ping at t=7.2s when Share/Follow badge pops in
+                cta_ping = 0.0
+                if 7.2 <= t < 7.65:
+                    cp = t - 7.2
+                    cta_ping = math.sin(2.0 * math.pi * 1174.66 * cp) * math.exp(-cp * 10.0) * 0.18
+
+                val += kick + hat + pluck + bass + cta_ping
+
+            val = max(-0.92, min(0.92, val * fade_out))
             s = int(val * 32767)
             frames += struct.pack("<hh", s, s)
         wf.writeframes(bytes(frames))
@@ -205,24 +293,35 @@ def render_reel(deal: dict, mp4_path: Path):
     w, h, fps, dur = 1080, 1920, 30, 15.0
     total_frames = int(fps * dur)
 
-    bg_top, bg_bot = (15, 92, 88), (10, 58, 56)
-    paper, ink, muted = (250, 249, 246), (24, 34, 34), (102, 114, 114)
-    teal, terra, line = (15, 92, 88), (184, 74, 39), (226, 222, 214)
+    # High-Urgency Color System:
+    # Obsidian Dark BG -> Signal Crimson Alert -> Electric Amber Flash Value -> Crisp White Ticket
+    bg_top, bg_bot = (10, 14, 23), (19, 26, 41)
+    paper = (255, 255, 255)
+    ink = (15, 23, 42)
+    muted = (100, 116, 139)
+    crimson = (230, 57, 70)      # Signal Alert Red (scroll-stop + urgency)
+    crimson_dark = (185, 28, 42)
+    amber = (255, 183, 3)        # Electric Amber/Gold (high-value flash deal)
+    amber_soft = (254, 243, 199)
+    amber_ink = (146, 64, 14)
+    emerald = (5, 150, 105)      # Verified deal highlight
+    line = (226, 232, 240)
 
-    f_badge = ImageFont.truetype(FONT_SANS_BOLD, 31)
-    f_brand = ImageFont.truetype(FONT_SANS_BOLD, 30)
+    f_badge = ImageFont.truetype(FONT_SANS_BOLD, 30)
+    f_brand = ImageFont.truetype(FONT_SANS_BOLD, 28)
     f_iata = ImageFont.truetype(FONT_SANS_BOLD, 112)
     f_city = ImageFont.truetype(FONT_SANS_REG, 34)
-    f_hook = ImageFont.truetype(FONT_SERIF_BOLD, 74)
-    f_price = ImageFont.truetype(FONT_SANS_BOLD, 124)
-    f_per = ImageFont.truetype(FONT_SANS_REG, 34)
+    f_hook = ImageFont.truetype(FONT_SANS_BOLD, 62)
+    f_price = ImageFont.truetype(FONT_SANS_BOLD, 128)
+    f_per = ImageFont.truetype(FONT_SANS_REG, 32)
     f_reg = ImageFont.truetype(FONT_SANS_REG, 44)
     f_save = ImageFont.truetype(FONT_SANS_BOLD, 34)
-    f_lbl = ImageFont.truetype(FONT_SANS_BOLD, 25)
+    f_lbl = ImageFont.truetype(FONT_SANS_BOLD, 24)
     f_val = ImageFont.truetype(FONT_SANS_BOLD, 34)
-    f_cta_big = ImageFont.truetype(FONT_SERIF_BOLD, 56)
-    f_cta_url = ImageFont.truetype(FONT_SANS_BOLD, 42)
-    f_cta_sub = ImageFont.truetype(FONT_SANS_REG, 30)
+    f_cta_big = ImageFont.truetype(FONT_SANS_BOLD, 44)
+    f_cta_url = ImageFont.truetype(FONT_SANS_BOLD, 40)
+    f_nudge_top = ImageFont.truetype(FONT_SANS_BOLD, 32)
+    f_nudge_sub = ImageFont.truetype(FONT_SANS_REG, 27)
 
     bg_base = Image.new("RGB", (w, h))
     dbg = ImageDraw.Draw(bg_base)
@@ -233,10 +332,11 @@ def render_reel(deal: dict, mp4_path: Path):
             int(bg_top[1] * (1 - p) + bg_bot[1] * p),
             int(bg_top[2] * (1 - p) + bg_bot[2] * p),
         ))
+    # Subtle crimson radar rings centered near the top alert
     ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
-    for rad in (260, 460, 680, 920):
-        od.ellipse((w // 2 - rad, 420 - rad, w // 2 + rad, 420 + rad), outline=(250, 249, 246, 18), width=2)
+    for rad in (240, 440, 660, 900):
+        od.ellipse((w // 2 - rad, 360 - rad, w // 2 + rad, 360 + rad), outline=(230, 57, 70, 26), width=2)
     bg_base = Image.alpha_composite(bg_base.convert("RGBA"), ov).convert("RGB")
 
     def measure(draw, text, font):
@@ -249,20 +349,28 @@ def render_reel(deal: dict, mp4_path: Path):
         return tw, th
 
     tmp = ImageDraw.Draw(bg_base)
-    pill_text = f"●  {deal['discount_pct']}% OFF  ·  {deal['trip_type']}"
+    pill_text = f"●  LIVE DROP  ·  {deal['discount_pct']}% OFF"
     pill_tw, _ = measure(tmp, pill_text, f_badge)
     save_text = f"YOU SAVE ₹{deal['savings_pp']:,} / PERSON"
     save_tw, _ = measure(tmp, save_text, f_save)
     orig_tw, _ = measure(tmp, deal["origin"], f_iata)
     dest_tw, _ = measure(tmp, deal["dest"], f_iata)
 
+    custom_music = pick_custom_music()
     wav_path = mp4_path.with_suffix(".wav")
-    generate_audio(wav_path, dur)
+    if custom_music:
+        audio_input = str(custom_music)
+        audio_args = ["-stream_loop", "-1", "-i", audio_input, "-af", f"afade=t=in:st=0:d=0.3,afade=t=out:st={dur - 0.8}:d=0.8"]
+        print(f"Using custom music track: {custom_music.name}")
+    else:
+        generate_audio(wav_path, dur)
+        audio_args = ["-i", str(wav_path)]
 
     cmd = [
         "ffmpeg", "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo", "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(fps), "-i", "-",
-        "-i", str(wav_path),
+        *audio_args,
+        "-t", str(dur),
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart",
         str(mp4_path),
@@ -274,115 +382,150 @@ def render_reel(deal: dict, mp4_path: Path):
         img = bg_base.copy()
         draw = ImageDraw.Draw(img)
 
-        draw_centered(draw, 145, BRAND_NAME, f_brand, (210, 228, 226))
+        # Top brand eyebrow
+        draw_centered(draw, 118, f"{BRAND_NAME}  ·  {deal['trip_type']}", f_brand, (148, 163, 184))
 
-        pill_p = ease_out_back((t - 0.1) / 0.5)
+        # Pulsing Signal Crimson LIVE DROP pill
+        pill_p = ease_out_back((t - 0.08) / 0.45)
         if pill_p > 0:
-            ps = 1.0 + 0.02 * math.sin(2 * math.pi * 1.5 * t)
-            pw = int((pill_tw + 88) * min(1.0, pill_p) * ps)
-            ph = int(74 * min(1.0, pill_p) * ps)
-            px0, py0 = (w - pw) // 2, 215 - (ph - 74) // 2
-            draw.rounded_rectangle([px0, py0, px0 + pw, py0 + ph], radius=37, fill=terra)
+            pulse = 1.0 + 0.03 * math.sin(2.0 * math.pi * 2.2 * t)
+            pw = int((pill_tw + 88) * min(1.0, pill_p) * pulse)
+            ph = int(72 * min(1.0, pill_p) * pulse)
+            px0, py0 = (w - pw) // 2, 182 - (ph - 72) // 2
+            draw.rounded_rectangle([px0, py0, px0 + pw, py0 + ph], radius=36, fill=crimson, outline=amber, width=3)
             if pill_p > 0.7:
-                draw_centered(draw, 234, pill_text, f_badge, paper)
+                # Blinking live dot effect
+                dot_text = pill_text if int(t * 2.5) % 2 == 0 else pill_text.replace("●", "○", 1)
+                draw_centered(draw, 200, dot_text, f_badge, paper)
 
-        hook_p = ease_out_cubic((t - 0.35) / 0.55)
+        # Bold high-contrast route hook
+        hook_p = ease_out_cubic((t - 0.3) / 0.5)
         if hook_p > 0:
-            draw_centered(draw, int(332 + (1 - hook_p) * 35), f"{deal['origin_city']} to {deal['dest_city']}", f_hook, paper)
+            draw_centered(draw, int(292 + (1 - hook_p) * 32), f"{deal['origin_city']} → {deal['dest_city']}", f_hook, paper)
 
-        card_p = ease_out_cubic((t - 0.45) / 0.75)
-        card_y = int(465 + (1 - card_p) * 900)
-        cx0, cx1, cy0, cy1 = 76, w - 76, card_y, card_y + 1015
+        # Crisp White Boarding-Pass Card
+        card_p = ease_out_cubic((t - 0.4) / 0.7)
+        card_y = int(410 + (1 - card_p) * 900)
+        cx0, cx1, cy0, cy1 = 72, w - 72, card_y, card_y + 980
 
         if card_p > 0:
-            draw.rounded_rectangle([cx0 + 8, cy0 + 18, cx1 + 8, cy1 + 18], radius=44, fill=(8, 42, 40))
-            draw.rounded_rectangle([cx0, cy0, cx1, cy1], radius=44, fill=paper)
-            draw.rounded_rectangle([cx0, cy0, cx1, cy0 + 18], radius=12, fill=terra)
+            # Subtle red-tinted drop shadow
+            draw.rounded_rectangle([cx0 + 6, cy0 + 16, cx1 + 6, cy1 + 16], radius=42, fill=(5, 7, 13))
+            draw.rounded_rectangle([cx0, cy0, cx1, cy1], radius=42, fill=paper)
+            draw.rounded_rectangle([cx0, cy0, cx1, cy0 + 20], radius=12, fill=crimson)
 
-            draw.text((cx0 + 64, cy0 + 70), deal["origin"], font=f_iata, fill=teal)
-            draw.text((cx1 - 64 - dest_tw, cy0 + 70), deal["dest"], font=f_iata, fill=teal)
-            draw.text((cx0 + 68, cy0 + 202), deal["origin_city"], font=f_city, fill=muted)
+            # IATA codes & cities
+            draw.text((cx0 + 62, cy0 + 64), deal["origin"], font=f_iata, fill=ink)
+            draw.text((cx1 - 62 - dest_tw, cy0 + 64), deal["dest"], font=f_iata, fill=ink)
+            draw.text((cx0 + 66, cy0 + 194), deal["origin_city"], font=f_city, fill=muted)
             dc_w, _ = measure(draw, deal["dest_city"], f_city)
-            draw.text((cx1 - 68 - dc_w, cy0 + 202), deal["dest_city"], font=f_city, fill=muted)
+            draw.text((cx1 - 66 - dc_w, cy0 + 194), deal["dest_city"], font=f_city, fill=muted)
 
-            arc_x0 = cx0 + 64 + orig_tw + 44
-            arc_x1 = cx1 - 64 - dest_tw - 44
-            arc_y = cy0 + 136
+            # Animated crimson flight arc
+            arc_x0 = cx0 + 62 + orig_tw + 42
+            arc_x1 = cx1 - 62 - dest_tw - 42
+            arc_y = cy0 + 130
             for dx in range(arc_x0, arc_x1, 20):
                 draw.ellipse([dx - 3, arc_y - 3, dx + 3, arc_y + 3], fill=line)
-            fly_p = ease_out_cubic(((t - 1.0) % 4.0) / 2.2) if t >= 1.0 else 0.0
+            fly_p = ease_out_cubic(((t - 0.9) % 3.8) / 2.0) if t >= 0.9 else 0.0
             px = int(arc_x0 + (arc_x1 - arc_x0) * min(1.0, fly_p))
-            draw.line([(arc_x0, arc_y), (px, arc_y)], fill=terra, width=6)
-            draw.polygon([(px + 18, arc_y), (px - 10, arc_y - 13), (px - 4, arc_y), (px - 10, arc_y + 13)], fill=terra)
+            draw.line([(arc_x0, arc_y), (px, arc_y)], fill=crimson, width=6)
+            draw.polygon([(px + 18, arc_y), (px - 10, arc_y - 13), (px - 4, arc_y), (px - 10, arc_y + 13)], fill=crimson)
 
-            tear_y = cy0 + 292
+            # Perforated boarding-pass tear line
+            tear_y = cy0 + 278
             for dx in range(cx0 + 40, cx1 - 40, 26):
                 draw.line([(dx, tear_y), (dx + 14, tear_y)], fill=line, width=4)
-            draw.ellipse([cx0 - 26, tear_y - 26, cx0 + 26, tear_y + 26], fill=(12, 74, 71))
-            draw.ellipse([cx1 - 26, tear_y - 26, cx1 + 26, tear_y + 26], fill=(12, 74, 71))
+            draw.ellipse([cx0 - 26, tear_y - 26, cx0 + 26, tear_y + 26], fill=(14, 20, 32))
+            draw.ellipse([cx1 - 26, tear_y - 26, cx1 + 26, tear_y + 26], fill=(14, 20, 32))
 
+            # Regular price + aggressive crimson strike-through right before beat drop
             reg_text = f"Usually  ₹{deal['regular_pp']:,}"
-            rw, rh = draw_centered(draw, cy0 + 336, reg_text, f_reg, muted)
-            strike_p = ease_out_cubic((t - 1.8) / 0.55)
+            rw, rh = draw_centered(draw, cy0 + 318, reg_text, f_reg, muted)
+            strike_p = ease_out_cubic((t - 1.65) / 0.45)
             if strike_p > 0:
-                sx0 = (w - rw) // 2 - 12
-                sx1 = sx0 + int((rw + 24) * strike_p)
-                sy = cy0 + 336 + rh // 2 + 4
-                draw.line([(sx0, sy), (sx1, sy)], fill=terra, width=6)
+                sx0 = (w - rw) // 2 - 14
+                sx1 = sx0 + int((rw + 28) * strike_p)
+                sy = cy0 + 318 + rh // 2 + 4
+                draw.line([(sx0, sy), (sx1, sy)], fill=crimson, width=7)
 
-            if ease_out_back((t - 2.2) / 0.55) > 0:
-                draw_centered(draw, cy0 + 412, f"₹{deal['price_pp']:,}", f_price, ink)
-                draw_centered(draw, cy0 + 558, "per person  ·  incl. taxes", f_per, muted)
+            # Price slams in at exact beat drop (t = 2.20s)
+            price_p = ease_out_back((t - 2.20) / 0.48)
+            if price_p > 0:
+                draw_centered(draw, cy0 + 390, f"₹{deal['price_pp']:,}", f_price, crimson_dark if t < 2.65 else ink)
+                draw_centered(draw, cy0 + 534, "per person  ·  incl. taxes", f_per, muted)
 
-            sav_p = ease_out_back((t - 3.1) / 0.5)
+            # Electric Amber Savings Pill
+            sav_p = ease_out_back((t - 2.95) / 0.48)
             if sav_p > 0:
                 sw = int((save_tw + 88) * min(1.0, sav_p))
-                sx0, sy0 = (w - sw) // 2, cy0 + 626
-                draw.rounded_rectangle([sx0, sy0, sx0 + sw, sy0 + 72], radius=36, fill=(232, 244, 242))
+                sx0, sy0 = (w - sw) // 2, cy0 + 596
+                draw.rounded_rectangle([sx0, sy0, sx0 + sw, sy0 + 72], radius=36, fill=amber_soft, outline=amber, width=3)
                 if sav_p > 0.7:
-                    draw_centered(draw, sy0 + 17, save_text, f_save, teal)
+                    draw_centered(draw, sy0 + 16, save_text, f_save, amber_ink)
 
+            # Flight metadata rows
             details = [
-                ("TRAVEL DATE", deal["dates"], 3.8),
-                ("AIRLINE", deal["airline"], 4.2),
-                ("BAGGAGE", deal["baggage"], 4.6),
+                ("TRAVEL DATES", deal["dates"], 3.6),
+                ("AIRLINE", deal["airline"], 4.0),
+                ("BAGGAGE", deal["baggage"], 4.4),
             ]
-            draw.line([(cx0 + 60, cy0 + 738), (cx1 - 60, cy0 + 738)], fill=line, width=2)
+            draw.line([(cx0 + 58, cy0 + 706), (cx1 - 58, cy0 + 706)], fill=line, width=2)
             for idx, (lbl, val, t_start) in enumerate(details):
-                dp = ease_out_cubic((t - t_start) / 0.45)
+                dp = ease_out_cubic((t - t_start) / 0.42)
                 if dp > 0:
-                    ry = cy0 + 768 + idx * 78 + int((1 - dp) * 18)
-                    draw.text((cx0 + 64, ry + 6), lbl, font=f_lbl, fill=muted)
+                    ry = cy0 + 734 + idx * 76 + int((1 - dp) * 16)
+                    draw.text((cx0 + 62, ry + 6), lbl, font=f_lbl, fill=muted)
                     vw, _ = measure(draw, val, f_val)
-                    draw.text((cx1 - 64 - vw, ry), val, font=f_val, fill=ink)
+                    val_color = emerald if (idx == 2 and "included" in val.lower()) else ink
+                    draw.text((cx1 - 62 - vw, ry), val, font=f_val, fill=val_color)
 
-        cta_p = ease_out_cubic((t - 5.0) / 0.6)
+        # Urgency CTA Block (t = 4.9s+)
+        cta_p = ease_out_cubic((t - 4.9) / 0.55)
         if cta_p > 0:
-            cta_y = int(1538 + (1 - cta_p) * 40)
-            draw_centered(draw, cta_y, "Error fares vanish in hours.", f_cta_big, paper)
-            uw, uh = 620, 74
-            ux0, uy0 = (w - uw) // 2, cta_y + 84
-            draw.rounded_rectangle([ux0, uy0, ux0 + uw, uy0 + uh], radius=37, fill=paper)
-            draw_centered(draw, uy0 + 13, "errorfares.pages.dev", f_cta_url, teal)
-            draw_centered(draw, uy0 + 96, f"Live booking links in bio & caption  ·  {IG_HANDLE}", f_cta_sub, (205, 224, 222))
+            cta_y = int(1432 + (1 - cta_p) * 38)
+            draw_centered(draw, cta_y, "AIRLINES FIX THESE IN HOURS", f_cta_big, amber)
+            uw, uh = 620, 72
+            ux0, uy0 = (w - uw) // 2, cta_y + 68
+            draw.rounded_rectangle([ux0, uy0, ux0 + uw, uy0 + uh], radius=36, fill=paper)
+            draw_centered(draw, uy0 + 14, "errorfares.pages.dev", f_cta_url, ink)
 
-        draw.rectangle([0, 0, int(w * (t / dur)), 10], fill=terra)
+        # Share with travel partner + Follow/Save/Like urgency nudge (t = 7.2s+)
+        nudge_p = ease_out_back((t - 7.2) / 0.55)
+        if nudge_p > 0:
+            ny = int(1602 + (1 - min(1.0, nudge_p)) * 45)
+            nx0, nx1 = 84, w - 84
+            # Slight urgency pulse on the border
+            n_outline = amber if int(t * 2.0) % 2 == 0 else crimson
+            draw.rounded_rectangle([nx0, ny, nx1, ny + 122], radius=28, fill=(24, 33, 52), outline=n_outline, width=3)
+            draw_centered(draw, ny + 20, "SEND TO YOUR TRAVEL PARTNER NOW", f_nudge_top, paper)
+            draw_centered(draw, ny + 68, f"FOLLOW {IG_HANDLE}  ·  LIKE & SAVE BEFORE IT'S GONE", f_nudge_sub, amber)
+
+        # Top urgency countdown bar (Crimson -> Amber glow)
+        bar_w = int(w * (t / dur))
+        draw.rectangle([0, 0, bar_w, 12], fill=crimson)
+        if bar_w > 18:
+            draw.rectangle([bar_w - 18, 0, bar_w, 12], fill=amber)
+
         proc.stdin.write(img.tobytes())
 
     proc.stdin.close()
     err = proc.stderr.read().decode(errors="ignore")
     if proc.wait() != 0:
         raise RuntimeError(f"FFmpeg failed: {err[-600:]}")
-    wav_path.unlink(missing_ok=True)
+    if not custom_music:
+        wav_path.unlink(missing_ok=True)
 
 
 def build_captions(deal: dict):
+    orig_tag = deal["origin_city"].replace(" ", "")
+    dest_extra = DEST_HASHTAGS.get(deal["dest"], f"#{deal['dest_city'].split(',')[0].replace(' ', '')}Travel")
     tags = (
-        f"#ErrorFaresIndia #CheapFlightsIndia #{deal['origin_city'].replace(' ', '')}Travel "
-        f"#{deal['dest_city'].split(',')[0].replace(' ', '')} #FlightDeals #TravelHacksIndia #BudgetTravelIndia"
+        f"#ErrorFaresIndia #CheapFlightsIndia #CheapFlightsFrom{orig_tag} "
+        f"{dest_extra} #FlightDealsIndia #TravelHacksIndia #BudgetTravelIndia"
     )
     core = (
-        f"✈️ {deal['origin_city']} ({deal['origin']}) → {deal['dest_city']} ({deal['dest']}) for ₹{deal['price_pp']:,}/person!\n"
+        f"🚨 LIVE FARE DROP: {deal['origin_city']} ({deal['origin']}) → {deal['dest_city']} ({deal['dest']}) for ₹{deal['price_pp']:,}/person!\n"
         f"🔥 {deal['discount_pct']}% OFF (Usually ₹{deal['regular_pp']:,} · Save ₹{deal['savings_pp']:,}/person)\n\n"
         f"📅 Dates: {deal['dates']}\n"
         f"🛫 Airline: {deal['airline']}\n"
@@ -390,14 +533,16 @@ def build_captions(deal: dict):
     )
     fb_caption = (
         f"{core}\n"
-        f"🔗 Check live availability & all 7 Indian hubs: {SITE_URL}\n"
+        f"⚡ Airlines pull these drops within hours — grab it before the price jumps back up!\n"
+        f"🔗 Live tracker (all 7 Indian hubs): {SITE_URL}\n"
         f"🔎 Direct Google Flights search: {deal['gflights_url']}\n\n"
-        f"Prices change fast — tag your travel buddy before this fare disappears!\n\n{tags}"
+        f"👉 Send this to your travel partner right now, hit Like & Follow Error Fares India for daily fare alerts!\n\n{tags}"
     )
     ig_caption = (
         f"{core}\n"
-        f"👉 Tap the link in bio ({SITE_URL}) to grab this deal & compare all 7 Indian hubs live!\n"
-        f"💾 Save this Reel & share it with your travel partner before the price jumps.\n\n{tags}"
+        f"⚡ Airlines pull these drops within hours — tap the link in bio ({SITE_URL}) to check live availability across all 7 Indian hubs!\n\n"
+        f"✈️ Send this Reel to your travel partner right now!\n"
+        f"💾 Save this & Follow {IG_HANDLE} so you never miss the next price glitch.\n\n{tags}"
     )
     return fb_caption, ig_caption
 
