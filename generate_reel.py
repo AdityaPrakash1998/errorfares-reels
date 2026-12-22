@@ -289,22 +289,85 @@ def generate_audio(wav_path: Path, dur: float = 15.0):
         wf.writeframes(bytes(frames))
 
 
+def select_theme(deal: dict):
+    """Picks a cohesive dark-mode urgency palette + background motif by tier/destination."""
+    dest = deal["dest"]
+    if deal["discount_pct"] >= 35:
+        return {
+            "name": "Error Fare Crimson",
+            "motif": "radar",
+            "bg_top": (10, 14, 23), "bg_bot": (19, 26, 41),
+            "accent": (230, 57, 70), "accent_dark": (185, 28, 42),
+            "highlight": (255, 183, 3), "pill_soft": (254, 243, 199), "pill_ink": (146, 64, 14),
+            "card_notch": (14, 20, 32), "nudge_bg": (24, 33, 52),
+        }
+    if dest in ("NRT", "HND", "KIX"):
+        return {
+            "name": "Japan Indigo Coral",
+            "motif": "diagonals",
+            "bg_top": (13, 16, 36), "bg_bot": (26, 29, 61),
+            "accent": (244, 63, 94), "accent_dark": (190, 18, 60),
+            "highlight": (251, 191, 36), "pill_soft": (255, 241, 242), "pill_ink": (159, 18, 57),
+            "card_notch": (19, 22, 48), "nudge_bg": (30, 34, 68),
+        }
+    if dest in ("BKK", "DMK", "HKT", "DPS"):
+        return {
+            "name": "Tropical Sunset",
+            "motif": "arcs",
+            "bg_top": (20, 15, 13), "bg_bot": (38, 25, 18),
+            "accent": (234, 88, 12), "accent_dark": (194, 65, 12),
+            "highlight": (251, 191, 36), "pill_soft": (255, 247, 237), "pill_ink": (154, 52, 18),
+            "card_notch": (29, 20, 16), "nudge_bg": (45, 30, 22),
+        }
+    return {
+        "name": "Asia Emerald Slate",
+        "motif": "dots",
+        "bg_top": (8, 20, 26), "bg_bot": (15, 38, 48),
+        "accent": (16, 185, 129), "accent_dark": (5, 150, 105),
+        "highlight": (250, 204, 21), "pill_soft": (236, 253, 245), "pill_ink": (6, 95, 70),
+        "card_notch": (11, 29, 37), "nudge_bg": (18, 45, 56),
+    }
+
+
+def select_copy_variants(deal: dict):
+    """Picks rotating high-urgency CTA and share-nudge headlines for variety."""
+    rng = random.Random(deal["id"])
+    cta_pool = [
+        "AIRLINES FIX THESE IN HOURS",
+        "STOP SCROLLING · FARE JUST CRASHED",
+        "BOOK BEFORE THE PRICE JUMPS BACK",
+        "LIVE NOW · CAN VANISH ANY MINUTE",
+    ]
+    if deal["price_pp"] <= 16000:
+        cta_pool.insert(0, "CHEAPER THAN A GOA WEEKEND?!")
+    share_pool = [
+        "SEND TO YOUR TRAVEL PARTNER NOW",
+        "TAG WHO YOU'RE FLYING WITH NOW",
+        "DM THIS TO YOUR TRIP GROUP NOW",
+    ]
+    return rng.choice(cta_pool), rng.choice(share_pool)
+
+
 def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
     w, h, fps, dur = 1080, 1920, 30, 15.0
     total_frames = int(fps * dur)
 
-    # High-Urgency Color System:
-    # Obsidian Dark BG -> Signal Crimson Alert -> Electric Amber Flash Value -> Crisp White Ticket
-    bg_top, bg_bot = (10, 14, 23), (19, 26, 41)
+    theme = select_theme(deal)
+    cta_headline, share_headline = select_copy_variants(deal)
+    print(f"Theme: {theme['name']} | CTA: {cta_headline}")
+
+    bg_top, bg_bot = theme["bg_top"], theme["bg_bot"]
     paper = (255, 255, 255)
     ink = (15, 23, 42)
     muted = (100, 116, 139)
-    crimson = (230, 57, 70)      # Signal Alert Red (scroll-stop + urgency)
-    crimson_dark = (185, 28, 42)
-    amber = (255, 183, 3)        # Electric Amber/Gold (high-value flash deal)
-    amber_soft = (254, 243, 199)
-    amber_ink = (146, 64, 14)
-    emerald = (5, 150, 105)      # Verified deal highlight
+    crimson = theme["accent"]
+    crimson_dark = theme["accent_dark"]
+    amber = theme["highlight"]
+    amber_soft = theme["pill_soft"]
+    amber_ink = theme["pill_ink"]
+    card_notch = theme["card_notch"]
+    nudge_bg = theme["nudge_bg"]
+    emerald = (5, 150, 105)
     line = (226, 232, 240)
 
     f_badge = ImageFont.truetype(FONT_SANS_BOLD, 30)
@@ -332,11 +395,24 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
             int(bg_top[1] * (1 - p) + bg_bot[1] * p),
             int(bg_top[2] * (1 - p) + bg_bot[2] * p),
         ))
-    # Subtle crimson radar rings centered near the top alert
+    # Dynamic background geometric motif per theme
     ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
-    for rad in (240, 440, 660, 900):
-        od.ellipse((w // 2 - rad, 360 - rad, w // 2 + rad, 360 + rad), outline=(230, 57, 70, 26), width=2)
+    ar, ag, ab = crimson
+    motif = theme["motif"]
+    if motif == "radar":
+        for rad in (240, 440, 660, 900):
+            od.ellipse((w // 2 - rad, 360 - rad, w // 2 + rad, 360 + rad), outline=(ar, ag, ab, 28), width=2)
+    elif motif == "diagonals":
+        for offset in range(-h, w + h, 110):
+            od.line([(offset, 0), (offset - 420, h)], fill=(ar, ag, ab, 22), width=2)
+    elif motif == "arcs":
+        for rad in (340, 560, 780, 1020):
+            od.ellipse((w // 2 - rad, h - 180 - rad, w // 2 + rad, h - 180 + rad), outline=(ar, ag, ab, 28), width=3)
+    else:
+        for gx in range(54, w, 72):
+            for gy in range(60, h, 72):
+                od.ellipse((gx - 2, gy - 2, gx + 2, gy + 2), fill=(ar, ag, ab, 32))
     bg_base = Image.alpha_composite(bg_base.convert("RGBA"), ov).convert("RGB")
 
     def measure(draw, text, font):
@@ -437,8 +513,8 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
             tear_y = cy0 + 278
             for dx in range(cx0 + 40, cx1 - 40, 26):
                 draw.line([(dx, tear_y), (dx + 14, tear_y)], fill=line, width=4)
-            draw.ellipse([cx0 - 26, tear_y - 26, cx0 + 26, tear_y + 26], fill=(14, 20, 32))
-            draw.ellipse([cx1 - 26, tear_y - 26, cx1 + 26, tear_y + 26], fill=(14, 20, 32))
+            draw.ellipse([cx0 - 26, tear_y - 26, cx0 + 26, tear_y + 26], fill=card_notch)
+            draw.ellipse([cx1 - 26, tear_y - 26, cx1 + 26, tear_y + 26], fill=card_notch)
 
             # Regular price + aggressive crimson strike-through right before beat drop
             reg_text = f"Usually  ₹{deal['regular_pp']:,}"
@@ -450,10 +526,11 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
                 sy = cy0 + 318 + rh // 2 + 4
                 draw.line([(sx0, sy), (sx1, sy)], fill=crimson, width=7)
 
-            # Price slams in at exact beat drop (t = 2.20s)
-            price_p = ease_out_back((t - 2.20) / 0.48)
+            # Price slams in with subtle beat-drop lift at t = 2.20s
+            price_p = ease_out_back((t - 2.20) / 0.45)
             if price_p > 0:
-                draw_centered(draw, cy0 + 390, f"₹{deal['price_pp']:,}", f_price, crimson_dark if t < 2.65 else ink)
+                pop_y = int(cy0 + 390 + (1.0 - min(1.12, price_p)) * 28)
+                draw_centered(draw, pop_y, f"₹{deal['price_pp']:,}", f_price, crimson_dark if t < 2.75 else ink)
                 draw_centered(draw, cy0 + 534, "per person  ·  incl. taxes", f_per, muted)
 
             # Electric Amber Savings Pill
@@ -485,7 +562,7 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
         cta_p = ease_out_cubic((t - 4.9) / 0.55)
         if cta_p > 0:
             cta_y = int(1432 + (1 - cta_p) * 38)
-            draw_centered(draw, cta_y, "AIRLINES FIX THESE IN HOURS", f_cta_big, amber)
+            draw_centered(draw, cta_y, cta_headline, f_cta_big, amber)
             uw, uh = 620, 72
             ux0, uy0 = (w - uw) // 2, cta_y + 68
             draw.rounded_rectangle([ux0, uy0, ux0 + uw, uy0 + uh], radius=36, fill=paper)
@@ -497,7 +574,7 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
             ny = int(1602 + (1 - min(1.0, nudge_p)) * 45)
             nx0, nx1 = 84, w - 84
             n_outline = amber if int(t * 2.0) % 2 == 0 else crimson
-            draw.rounded_rectangle([nx0, ny, nx1, ny + 122], radius=28, fill=(24, 33, 52), outline=n_outline, width=3)
+            draw.rounded_rectangle([nx0, ny, nx1, ny + 122], radius=28, fill=nudge_bg, outline=n_outline, width=3)
             if next_deal and t >= 11.2:
                 teaser_route = f"NEXT REEL: {next_deal['origin_city']} → {next_deal['dest_city']} ({next_deal['discount_pct']}% OFF)"
                 if len(teaser_route) > 42:
@@ -505,7 +582,7 @@ def render_reel(deal: dict, mp4_path: Path, next_deal: dict = None):
                 draw_centered(draw, ny + 20, teaser_route, f_nudge_top, amber)
                 draw_centered(draw, ny + 68, f"FOLLOW {IG_HANDLE} SO YOU CATCH IT FIRST", f_nudge_sub, paper)
             else:
-                draw_centered(draw, ny + 20, "SEND TO YOUR TRAVEL PARTNER NOW", f_nudge_top, paper)
+                draw_centered(draw, ny + 20, share_headline, f_nudge_top, paper)
                 draw_centered(draw, ny + 68, f"FOLLOW {IG_HANDLE}  ·  LIKE & SAVE BEFORE IT'S GONE", f_nudge_sub, amber)
 
         # Top urgency countdown bar (Crimson -> Amber glow)
